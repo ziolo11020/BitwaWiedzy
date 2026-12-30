@@ -86,7 +86,8 @@
     </div>
   </div>
 
-  <!-- Firebase SDK v9 compat (do łatwego uruchomienia z pojedynczego index.html na GitHub Pages) -->
+  <!-- Baza pytań + Firebase SDK v9 compat (GitHub Pages) -->
+  <script src="./baza.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
@@ -107,20 +108,11 @@
     const db = firebase.database();
 
     const COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'];
-    const QUESTIONS = [
-      { q: "Która planeta jest najbliżej Słońca?", opts: ["Wenus", "Merkury", "Mars", "Jowisz"], a: 1 },
-      { q: "Ile kontynentów jest na Ziemi?", opts: ["5", "6", "7", "8"], a: 2 },
-      { q: "Kto namalował „Mona Lisę”?", opts: ["Picasso", "Van Gogh", "Da Vinci", "Monet"], a: 2 },
-      { q: "Jaka jest stolica Kanady?", opts: ["Toronto", "Vancouver", "Ottawa", "Montreal"], a: 2 },
-      { q: "Pierwiastek o symbolu Au to:", opts: ["Srebro", "Złoto", "Miedź", "Glin"], a: 1 },
-      { q: "W którym roku Polska weszła do UE?", opts: ["1999", "2002", "2004", "2007"], a: 2 },
-      { q: "Największy ocean na świecie to:", opts: ["Atlantycki", "Indyjski", "Spokojny", "Arktyczny"], a: 2 },
-      { q: "Ile wynosi pierwiastek z 144?", opts: ["11", "12", "13", "14"], a: 1 },
-      { q: "Który kraj ma najwięcej ludności w Europie (bez Rosji)?", opts: ["Francja", "Niemcy", "Hiszpania", "Włochy"], a: 1 },
-      { q: "Jak nazywa się najdłuższa rzeka w Polsce?", opts: ["Odra", "Warta", "Wisła", "Bug"], a: 2 },
-      { q: "Ile minut trwa mecz piłki nożnej (bez doliczonego czasu)?", opts: ["60", "80", "90", "100"], a: 2 },
-      { q: "Który gaz stanowi większość atmosfery Ziemi?", opts: ["Tlen", "Azot", "Dwutlenek węgla", "Argon"], a: 1 }
-    ];
+    const QUESTIONS = Array.isArray(window.QUESTIONS) && window.QUESTIONS.length > 0
+      ? window.QUESTIONS
+      : [
+          { q: "Awaryjne pytanie: ile wynosi 2 + 2?", opts: ["3", "4", "5", "6"], a: 1 }
+        ];
 
     let currentUid = null;
     let roomCode = null;
@@ -189,6 +181,7 @@
         board,
         targetId: null,
         currentQuestion: null,
+        usedQuestionIndexes: [],
         lastResult: ''
       });
     }
@@ -242,11 +235,25 @@
     }
 
     async function selectTarget(targetId) {
-      const q = QUESTIONS[Math.floor(Math.random() * QUESTIONS.length)];
+      const snap = await roomRef.get();
+      const data = snap.val() || {};
+      let used = Array.isArray(data.usedQuestionIndexes) ? [...data.usedQuestionIndexes] : [];
+      const available = QUESTIONS.map((_, i) => i).filter(i => !used.includes(i));
+
+      let qIndex;
+      if (available.length > 0) {
+        qIndex = available[Math.floor(Math.random() * available.length)];
+        used.push(qIndex);
+      } else {
+        qIndex = Math.floor(Math.random() * QUESTIONS.length);
+        used = [qIndex];
+      }
+
       await roomRef.update({
         phase: 'question',
         targetId,
-        currentQuestion: q,
+        currentQuestion: QUESTIONS[qIndex],
+        usedQuestionIndexes: used,
         lastResult: ''
       });
     }
