@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bitwa Wiedzy 10x10</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+    .card { background: var(--panel); border-radius: 16px; padding: 24px; max-width: 900px; width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+    h1, h2, h3 { margin-top: 0; text-align: center; }
+    .btn { background: var(--accent); color: #0f172a; border: none; border-radius: 10px; padding: 12px 20px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; margin-top: 10px; transition: opacity 0.2s; }
+    .btn:hover { opacity: 0.9; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-secondary { background: #334155; color: var(--text); }
+    input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: var(--text); font-size: 16px; margin-top: 8px; }
+    .hidden { display: none !important; }
+    .room-code { font-size: 48px; letter-spacing: 8px; font-weight: 900; color: var(--accent); text-align: center; margin: 12px 0; }
+    .players-list { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 16px 0; }
+    .player-badge { padding: 8px 16px; border-radius: 999px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
+
+    /* Mapa 10x10 */
+    .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; max-width: 500px; margin: 16px auto; aspect-ratio: 1; background: #0f172a; padding: 6px; border-radius: 12px; }
+    .cell { border-radius: 4px; transition: background-color 0.35s ease, transform 0.2s; }
+
+    /* Pytania */
+    .question-box { background: #0f172a; padding: 16px; border-radius: 12px; margin-top: 16px; text-align: center; }
+    .answers-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .status-bar { text-align: center; font-size: 18px; font-weight: 600; color: var(--accent); margin: 10px 0; }
+    .auth-note { text-align: center; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  </style>
+</head>
+<body>
+
+  <!-- EKRAN STARTOWY -->
+  <div id="view-home" class="card" style="max-width: 440px;">
+    <h1>🗺️ Bitwa Wiedzy</h1>
+    <p style="text-align:center; color: var(--muted);">TV jako plansza, telefony jako kontrolery.</p>
+    <button id="btn-create" class="btn" onclick="createRoom()" disabled>📺 Stwórz pokój (Ekran TV)</button>
+    <hr style="border-color:#334155; margin: 20px 0;">
+    <h3>📱 Dołącz z telefonu</h3>
+    <input id="join-code" placeholder="Kod pokoju (np. ABCD)" maxlength="4" style="text-transform:uppercase; text-align:center;">
+    <input id="join-name" placeholder="Twoje imię" maxlength="12">
+    <button id="btn-join" class="btn btn-secondary" onclick="joinRoom()" disabled>Dołącz do gry</button>
+    <p id="home-error" style="color:#f87171; text-align:center;"></p>
+    <div id="auth-status" class="auth-note">Łączenie z Firebase Auth...</div>
+  </div>
+
+  <!-- EKRAN TV (HOST) -->
+  <div id="view-host" class="card hidden">
+    <div id="host-lobby">
+      <h2>Wejdź na stronę na telefonie i wpisz kod:</h2>
+      <div id="host-room-code" class="room-code">----</div>
+      <div id="host-players" class="players-list"></div>
+      <button id="btn-start-game" class="btn" onclick="startGame()" disabled>Rozpocznij grę (min. 2 graczy)</button>
+    </div>
+
+    <div id="host-game" class="hidden">
+      <div id="host-status" class="status-bar"></div>
+      <div id="host-players-score" class="players-list"></div>
+      <div id="board" class="board"></div>
+      <div id="host-question-box" class="question-box hidden">
+        <div id="host-q-text" style="font-size: 20px; font-weight: 700;"></div>
+        <div id="host-q-options" class="answers-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EKRAN KONTROLERA (TELEFON) -->
+  <div id="view-player" class="card hidden" style="max-width: 440px;">
+    <h2 id="player-title">Gracz</h2>
+    <div id="player-lobby" style="text-align:center; color:var(--muted);">
+      Jesteś w pokoju! Patrz na ekran TV i czekaj na start gry...
+    </div>
+
+    <div id="player-game" class="hidden">
+      <div id="player-status" class="status-bar"></div>
+      <div id="player-actions"></div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK v9 compat (do łatwego uruchomienia z pojedynczego index.html na GitHub Pages) -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDoRrQqWnw5qemhbLJp98Y4KkcH6U4_KLA",
+      authDomain: "bitwa-wiedzy.firebaseapp.com",
+      databaseURL: "https://bitwa-wiedzy-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "bitwa-wiedzy",
+      storageBucket: "bitwa-wiedzy.firebasestorage.app",
+      messagingSenderId: "916598195508",
+      appId: "1:916598195508:web:5e0ea7fb84e162dd7c5161"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+
+    const COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'];
+    const QUESTIONS = [
+      { q: "Która planeta jest najbliżej Słońca?", opts: ["Wenus", "Merkury", "Mars", "Jowisz"], a: 1 },
+      { q: "Ile kontynentów jest na Ziemi?", opts: ["5", "6", "7", "8"], a: 2 },
+      { q: "Kto namalował „Mona Lisę”?", opts: ["Picasso", "Van Gogh", "Da Vinci", "Monet"], a: 2 },
+      { q: "Jaka jest stolica Kanady?", opts: ["Toronto", "Vancouver", "Ottawa", "Montreal"], a: 2 },
+      { q: "Pierwiastek o symbolu Au to:", opts: ["Srebro", "Złoto", "Miedź", "Glin"], a: 1 },
+      { q: "W którym roku Polska weszła do UE?", opts: ["1999", "2002", "2004", "2007"], a: 2 },
+      { q: "Największy ocean na świecie to:", opts: ["Atlantycki", "Indyjski", "Spokojny", "Arktyczny"], a: 2 },
+      { q: "Ile wynosi pierwiastek z 144?", opts: ["11", "12", "13", "14"], a: 1 },
+      { q: "Który kraj ma najwięcej ludności w Europie (bez Rosji)?", opts: ["Francja", "Niemcy", "Hiszpania", "Włochy"], a: 1 },
+      { q: "Jak nazywa się najdłuższa rzeka w Polsce?", opts: ["Odra", "Warta", "Wisła", "Bug"], a: 2 },
+      { q: "Ile minut trwa mecz piłki nożnej (bez doliczonego czasu)?", opts: ["60", "80", "90", "100"], a: 2 },
+      { q: "Który gaz stanowi większość atmosfery Ziemi?", opts: ["Tlen", "Azot", "Dwutlenek węgla", "Argon"], a: 1 }
+    ];
+
+    let currentUid = null;
+    let roomCode = null;
+    let isHost = false;
+    let roomRef = null;
+
+    auth.onAuthStateChanged(async (user) => {
+      const authStatus = document.getElementById('auth-status');
+      if (user) {
+        currentUid = user.uid;
+        authStatus.textContent = `Połączono anonimowo (ID: ${user.uid.slice(0, 6)}...)`;
+        document.getElementById('btn-create').disabled = false;
+        document.getElementById('btn-join').disabled = false;
+      } else {
+        try {
+          await auth.signInAnonymously();
+        } catch (err) {
+          authStatus.textContent = 'Błąd Anonymous Auth — sprawdź ustawienia w Firebase Console.';
+          console.error(err);
+        }
+      }
+    });
+
+    function showView(id) {
+      ['view-home', 'view-host', 'view-player'].forEach(v => document.getElementById(v).classList.add('hidden'));
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function genCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    }
+
+    async function createRoom() {
+      if (!currentUid) return;
+      isHost = true;
+      roomCode = genCode();
+      roomRef = db.ref('rooms/' + roomCode);
+      await roomRef.set({
+        hostUid: currentUid,
+        status: 'lobby',
+        createdAt: Date.now()
+      });
+      document.getElementById('host-room-code').textContent = roomCode;
+      showView('view-host');
+      listenRoom();
+    }
+
+    async function startGame() {
+      const snap = await roomRef.get();
+      const data = snap.val();
+      const players = Object.keys(data.players || {}).sort((a, b) => data.players[a].order - data.players[b].order);
+      if (players.length < 2) return;
+
+      const board = new Array(100).fill(null);
+      for (let i = 0; i < 100; i++) {
+        board[i] = players[i % players.length];
+      }
+      board.sort((a, b) => players.indexOf(a) - players.indexOf(b));
+
+      await roomRef.update({
+        status: 'playing',
+        phase: 'select_target',
+        turnOrder: players,
+        turnIndex: 0,
+        board,
+        targetId: null,
+        currentQuestion: null,
+        lastResult: ''
+      });
+    }
+
+    async function joinRoom() {
+      if (!currentUid) return;
+      const code = document.getElementById('join-code').value.trim().toUpperCase();
+      const name = document.getElementById('join-name').value.trim();
+      const err = document.getElementById('home-error');
+      err.textContent = '';
+
+      if (!/^[A-Z0-9]{4}$/.test(code) || !name) {
+        err.textContent = 'Wpisz 4-znakowy kod i swoje imię.';
+        return;
+      }
+
+      roomRef = db.ref('rooms/' + code);
+      const snap = await roomRef.get();
+      if (!snap.exists()) {
+        err.textContent = 'Taki pokój nie istnieje.';
+        return;
+      }
+      const data = snap.val();
+      const players = data.players || {};
+
+      if (data.status !== 'lobby' && !players[currentUid]) {
+        err.textContent = 'Gra już się rozpoczęła.';
+        return;
+      }
+
+      const existingIds = Object.keys(players);
+      if (!players[currentUid] && existingIds.length >= 4) {
+        err.textContent = 'Pokój jest pełny (maks. 4 graczy).';
+        return;
+      }
+
+      const order = players[currentUid]?.order ?? existingIds.length;
+      const color = players[currentUid]?.color ?? COLORS[order % COLORS.length];
+
+      roomCode = code;
+      await roomRef.child('players/' + currentUid).set({
+        name,
+        color,
+        order
+      });
+
+      document.getElementById('player-title').textContent = name;
+      document.getElementById('player-title').style.color = color;
+      showView('view-player');
+      listenRoom();
+    }
+
+    async function selectTarget(targetId) {
+      const q = QUESTIONS[Math.floor(Math.random() * QUESTIONS.length)];
+      await roomRef.update({
+        phase: 'question',
+        targetId,
+        currentQuestion: q,
+        lastResult: ''
+      });
+    }
+
+    async function submitAnswer(idx) {
+      const snap = await roomRef.get();
+      const data = snap.val();
+      const attackerId = data.turnOrder[data.turnIndex];
+      if (attackerId !== currentUid) return;
+
+      const targetId = data.targetId;
+      const isCorrect = idx === data.currentQuestion.a;
+      const board = [...data.board];
+
+      let msg = '';
+      if (isCorrect) {
+        const cellIdx = board.indexOf(targetId);
+        if (cellIdx !== -1) board[cellIdx] = attackerId;
+        msg = `✅ ${data.players[attackerId].name} odpowiada dobrze i przejmuje pole od ${data.players[targetId].name}!`;
+      } else {
+        const cellIdx = board.indexOf(attackerId);
+        if (cellIdx !== -1) board[cellIdx] = targetId;
+        msg = `❌ Błąd! ${data.players[attackerId].name} traci pole na rzecz ${data.players[targetId].name}!`;
+      }
+
+      const counts = {};
+      board.forEach(p => counts[p] = (counts[p] || 0) + 1);
+      const alive = data.turnOrder.filter(p => (counts[p] || 0) > 0);
+
+      if (alive.length === 1) {
+        await roomRef.update({
+          board,
+          status: 'finished',
+          lastResult: `🏆 Wygrywa ${data.players[alive[0]].name}!`,
+          currentQuestion: null
+        });
+        return;
+      }
+
+      let nextIndex = (data.turnIndex + 1) % data.turnOrder.length;
+      while ((counts[data.turnOrder[nextIndex]] || 0) === 0) {
+        nextIndex = (nextIndex + 1) % data.turnOrder.length;
+      }
+
+      await roomRef.update({
+        board,
+        phase: 'select_target',
+        turnIndex: nextIndex,
+        targetId: null,
+        currentQuestion: null,
+        lastResult: msg
+      });
+    }
+
+    function listenRoom() {
+      roomRef.off();
+      roomRef.on('value', snap => {
+        const data = snap.val();
+        if (!data) return;
+        if (isHost) renderHost(data);
+        else renderPlayer(data);
+      });
+    }
+
+    function renderHost(data) {
+      const players = data.players || {};
+      const playerIds = Object.keys(players);
+
+      if (data.status === 'lobby') {
+        document.getElementById('host-lobby').classList.remove('hidden');
+        document.getElementById('host-game').classList.add('hidden');
+        document.getElementById('host-players').innerHTML = playerIds.map(id =>
+          `<div class="player-badge" style="background:${players[id].color}">${players[id].name}</div>`
+        ).join('');
+        document.getElementById('btn-start-game').disabled = playerIds.length < 2;
+        return;
+      }
+
+      document.getElementById('host-lobby').classList.add('hidden');
+      document.getElementById('host-game').classList.remove('hidden');
+
+      const counts = {};
+      (data.board || []).forEach(p => counts[p] = (counts[p] || 0) + 1);
+      document.getElementById('host-players-score').innerHTML = data.turnOrder.map(id =>
+        `<div class="player-badge" style="background:${players[id].color}">${players[id].name}: ${counts[id] || 0} pól</div>`
+      ).join('');
+
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = (data.board || []).map(ownerId =>
+        `<div class="cell" style="background:${players[ownerId]?.color || '#334155'}"></div>`
+      ).join('');
+
+      const currentId = data.turnOrder[data.turnIndex];
+      const statusEl = document.getElementById('host-status');
+      if (data.status === 'finished') {
+        statusEl.textContent = data.lastResult;
+      } else {
+        statusEl.textContent = data.lastResult
+          ? `${data.lastResult} | Teraz tura: ${players[currentId].name}`
+          : `Teraz tura: ${players[currentId].name}`;
+      }
+
+      const qBox = document.getElementById('host-question-box');
+      if (data.phase === 'question' && data.currentQuestion) {
+        qBox.classList.remove('hidden');
+        document.getElementById('host-q-text').textContent = data.currentQuestion.q;
+        document.getElementById('host-q-options').innerHTML = data.currentQuestion.opts
+          .map(opt => `<div class="btn btn-secondary" style="cursor:default">${opt}</div>`).join('');
+      } else {
+        qBox.classList.add('hidden');
+      }
+    }
+
+    function renderPlayer(data) {
+      if (data.status === 'lobby') {
+        document.getElementById('player-lobby').classList.remove('hidden');
+        document.getElementById('player-game').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('player-lobby').classList.add('hidden');
+      document.getElementById('player-game').classList.remove('hidden');
+
+      const statusEl = document.getElementById('player-status');
+      const actionsEl = document.getElementById('player-actions');
+      actionsEl.innerHTML = '';
+
+      if (data.status === 'finished') {
+        statusEl.textContent = data.lastResult;
+        return;
+      }
+
+      const currentId = data.turnOrder[data.turnIndex];
+      if (currentId !== currentUid) {
+        statusEl.textContent = `Tura gracza: ${data.players[currentId].name}. Patrz na TV.`;
+        return;
+      }
+
+      if (data.phase === 'select_target') {
+        statusEl.textContent = 'Twoja tura! Kogo atakujesz?';
+        const counts = {};
+        data.board.forEach(p => counts[p] = (counts[p] || 0) + 1);
+        data.turnOrder.forEach(id => {
+          if (id !== currentUid && (counts[id] || 0) > 0) {
+            const btn = document.createElement('button');
+            btn.className = 'btn';
+            btn.style.background = data.players[id].color;
+            btn.style.color = '#fff';
+            btn.textContent = `Atakuj: ${data.players[id].name} (${counts[id]} pól)`;
+            btn.onclick = () => selectTarget(id);
+            actionsEl.appendChild(btn);
+          }
+        });
+      } else if (data.phase === 'question' && data.currentQuestion) {
+        statusEl.textContent = data.currentQuestion.q;
+        data.currentQuestion.opts.forEach((opt, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'btn';
+          btn.textContent = opt;
+          btn.onclick = () => submitAnswer(idx);
+          actionsEl.appendChild(btn);
+        });
+      }
+    }
+  </script>
+</body>
+</html>
