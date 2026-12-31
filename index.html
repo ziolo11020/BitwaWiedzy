@@ -16,9 +16,9 @@
     body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
     .card { background: var(--panel); border-radius: 16px; padding: 24px; max-width: 900px; width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
     h1, h2, h3 { margin-top: 0; text-align: center; }
-    .btn { background: var(--accent); color: #0f172a; border: none; border-radius: 10px; padding: 12px 20px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; margin-top: 10px; transition: opacity 0.2s; }
-    .btn:hover { opacity: 0.9; }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn { background: var(--accent); color: #0f172a; border: none; border-radius: 10px; padding: 12px 20px; font-size: 16px; font-weight: 700; cursor: pointer; width: 100%; margin-top: 10px; transition: background-color 0.25s, transform 0.15s, opacity 0.2s; }
+    .btn:hover:not(:disabled) { opacity: 0.9; }
+    .btn:disabled { opacity: 0.7; cursor: not-allowed; }
     .btn-secondary { background: #334155; color: var(--text); }
     input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: var(--text); font-size: 16px; margin-top: 8px; }
     .hidden { display: none !important; }
@@ -27,12 +27,19 @@
     .player-badge { padding: 8px 16px; border-radius: 999px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
 
     /* Mapa 10x10 */
-    .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; max-width: 500px; margin: 16px auto; aspect-ratio: 1; background: #0f172a; padding: 6px; border-radius: 12px; }
+    .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; max-width: 460px; margin: 16px auto; aspect-ratio: 1; background: #0f172a; padding: 6px; border-radius: 12px; }
     .cell { border-radius: 4px; transition: background-color 0.35s ease, transform 0.2s; }
 
-    /* Pytania */
-    .question-box { background: #0f172a; padding: 16px; border-radius: 12px; margin-top: 16px; text-align: center; }
-    .answers-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    /* Pytania i odpowiedzi */
+    .question-box { background: #0f172a; padding: 20px; border-radius: 12px; margin-top: 16px; text-align: center; border: 1px solid #334155; }
+    .answers-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+    .opt-box { background: #1e293b; color: var(--text); border: 2px solid #334155; border-radius: 10px; padding: 14px; font-size: 18px; font-weight: 600; transition: all 0.25s ease; }
+
+    /* Kolory podświetlenia (TV i Telefon) */
+    .opt-selected { background: #f97316 !important; border-color: #fdba74 !important; color: #fff !important; transform: scale(1.02); box-shadow: 0 0 18px rgba(249, 115, 22, 0.5); }
+    .opt-correct  { background: #16a34a !important; border-color: #86efac !important; color: #fff !important; transform: scale(1.03); box-shadow: 0 0 20px rgba(22, 163, 74, 0.6); }
+    .opt-wrong    { background: #dc2626 !important; border-color: #fca5a5 !important; color: #fff !important; box-shadow: 0 0 20px rgba(220, 38, 38, 0.6); }
+
     .status-bar { text-align: center; font-size: 18px; font-weight: 600; color: var(--accent); margin: 10px 0; }
     .auth-note { text-align: center; font-size: 12px; color: var(--muted); margin-top: 10px; }
   </style>
@@ -67,7 +74,7 @@
       <div id="host-players-score" class="players-list"></div>
       <div id="board" class="board"></div>
       <div id="host-question-box" class="question-box hidden">
-        <div id="host-q-text" style="font-size: 20px; font-weight: 700;"></div>
+        <div id="host-q-text" style="font-size: 22px; font-weight: 700;"></div>
         <div id="host-q-options" class="answers-grid"></div>
       </div>
     </div>
@@ -108,6 +115,7 @@
     const db = firebase.database();
 
     const COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'];
+    const LETTERS = ['A', 'B', 'C', 'D'];
     const QUESTIONS = Array.isArray(window.QUESTIONS) && window.QUESTIONS.length > 0
       ? window.QUESTIONS
       : [
@@ -118,6 +126,56 @@
     let roomCode = null;
     let isHost = false;
     let roomRef = null;
+    let audioCtx = null;
+    let lastSoundPhaseKey = null;
+
+    // --- DŹWIĘKI (Web Audio API - zero zewnętrznych plików) ---
+    function unlockAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playSound(type) {
+      try {
+        unlockAudio();
+        const now = audioCtx.currentTime;
+        if (type === 'correct') {
+          // Przyjemny dwudźwięk sukcesu (C5 -> E5 -> G5)
+          [523.25, 659.25, 783.99].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + i * 0.09);
+            gain.gain.setValueAtTime(0.18, now + i * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.35);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.09);
+            osc.stop(now + i * 0.09 + 0.35);
+          });
+        } else {
+          // Niski buzzer błędu
+          [220, 165].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now + i * 0.14);
+            gain.gain.setValueAtTime(0.14, now + i * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.14 + 0.28);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.14);
+            osc.stop(now + i * 0.14 + 0.28);
+          });
+        }
+      } catch (e) {
+        console.warn('Nie udało się odtworzyć dźwięku:', e);
+      }
+    }
 
     auth.onAuthStateChanged(async (user) => {
       const authStatus = document.getElementById('auth-status');
@@ -148,6 +206,7 @@
 
     async function createRoom() {
       if (!currentUid) return;
+      unlockAudio();
       isHost = true;
       roomCode = genCode();
       roomRef = db.ref('rooms/' + roomCode);
@@ -162,6 +221,7 @@
     }
 
     async function startGame() {
+      unlockAudio();
       const snap = await roomRef.get();
       const data = snap.val();
       const players = Object.keys(data.players || {}).sort((a, b) => data.players[a].order - data.players[b].order);
@@ -181,6 +241,8 @@
         board,
         targetId: null,
         currentQuestion: null,
+        selectedAnswer: null,
+        answerRevealed: false,
         usedQuestionIndexes: [],
         lastResult: ''
       });
@@ -253,6 +315,8 @@
         phase: 'question',
         targetId,
         currentQuestion: QUESTIONS[qIndex],
+        selectedAnswer: null,
+        answerRevealed: false,
         usedQuestionIndexes: used,
         lastResult: ''
       });
@@ -261,51 +325,77 @@
     async function submitAnswer(idx) {
       const snap = await roomRef.get();
       const data = snap.val();
+      if (data.phase !== 'question' || data.selectedAnswer !== null && data.selectedAnswer !== undefined) return;
       const attackerId = data.turnOrder[data.turnIndex];
       if (attackerId !== currentUid) return;
 
-      const targetId = data.targetId;
-      const isCorrect = idx === data.currentQuestion.a;
-      const board = [...data.board];
+      // KROK 1: Podświetlenie na pomarańczowo przez 2 sekundy
+      await roomRef.update({
+        phase: 'reveal',
+        selectedAnswer: idx,
+        answerRevealed: false
+      });
 
-      let msg = '';
-      if (isCorrect) {
-        const cellIdx = board.indexOf(targetId);
-        if (cellIdx !== -1) board[cellIdx] = attackerId;
-        msg = `✅ ${data.players[attackerId].name} odpowiada dobrze i przejmuje pole od ${data.players[targetId].name}!`;
-      } else {
-        const cellIdx = board.indexOf(attackerId);
-        if (cellIdx !== -1) board[cellIdx] = targetId;
-        msg = `❌ Błąd! ${data.players[attackerId].name} traci pole na rzecz ${data.players[targetId].name}!`;
-      }
+      // KROK 2: Po 2 sekundach odkryj wynik (zielony/czerwony + dźwięk na TV)
+      setTimeout(async () => {
+        await roomRef.update({
+          answerRevealed: true
+        });
+      }, 2000);
 
-      const counts = {};
-      board.forEach(p => counts[p] = (counts[p] || 0) + 1);
-      const alive = data.turnOrder.filter(p => (counts[p] || 0) > 0);
+      // KROK 3: Po kolejnych 2.5 sekundy przejmij pole i przejdź do następnej tury
+      setTimeout(async () => {
+        const freshSnap = await roomRef.get();
+        const freshData = freshSnap.val();
+        if (!freshData || freshData.phase !== 'reveal') return;
 
-      if (alive.length === 1) {
+        const targetId = freshData.targetId;
+        const isCorrect = idx === freshData.currentQuestion.a;
+        const board = [...freshData.board];
+
+        let msg = '';
+        if (isCorrect) {
+          const cellIdx = board.indexOf(targetId);
+          if (cellIdx !== -1) board[cellIdx] = attackerId;
+          msg = `✅ ${freshData.players[attackerId].name} odpowiada dobrze i przejmuje pole od ${freshData.players[targetId].name}!`;
+        } else {
+          const cellIdx = board.indexOf(attackerId);
+          if (cellIdx !== -1) board[cellIdx] = targetId;
+          msg = `❌ Błąd! ${freshData.players[attackerId].name} traci pole na rzecz ${freshData.players[targetId].name}!`;
+        }
+
+        const counts = {};
+        board.forEach(p => counts[p] = (counts[p] || 0) + 1);
+        const alive = freshData.turnOrder.filter(p => (counts[p] || 0) > 0);
+
+        if (alive.length === 1) {
+          await roomRef.update({
+            board,
+            status: 'finished',
+            lastResult: `🏆 Wygrywa ${freshData.players[alive[0]].name}!`,
+            currentQuestion: null,
+            selectedAnswer: null,
+            answerRevealed: false
+          });
+          return;
+        }
+
+        let nextIndex = (freshData.turnIndex + 1) % freshData.turnOrder.length;
+        while ((counts[freshData.turnOrder[nextIndex]] || 0) === 0) {
+          nextIndex = (nextIndex + 1) % freshData.turnOrder.length;
+        }
+
         await roomRef.update({
           board,
-          status: 'finished',
-          lastResult: `🏆 Wygrywa ${data.players[alive[0]].name}!`,
-          currentQuestion: null
+          phase: 'select_target',
+          turnIndex: nextIndex,
+          targetId: null,
+          currentQuestion: null,
+          selectedAnswer: null,
+          answerRevealed: false,
+          lastResult: msg
         });
-        return;
-      }
-
-      let nextIndex = (data.turnIndex + 1) % data.turnOrder.length;
-      while ((counts[data.turnOrder[nextIndex]] || 0) === 0) {
-        nextIndex = (nextIndex + 1) % data.turnOrder.length;
-      }
-
-      await roomRef.update({
-        board,
-        phase: 'select_target',
-        turnIndex: nextIndex,
-        targetId: null,
-        currentQuestion: null,
-        lastResult: msg
-      });
+      }, 4500);
     }
 
     function listenRoom() {
@@ -350,18 +440,48 @@
       const statusEl = document.getElementById('host-status');
       if (data.status === 'finished') {
         statusEl.textContent = data.lastResult;
+      } else if (data.phase === 'reveal' && !data.answerRevealed) {
+        statusEl.textContent = `⏳ Sprawdzamy odpowiedź gracza ${players[currentId].name}...`;
+      } else if (data.phase === 'reveal' && data.answerRevealed) {
+        const isCorrect = data.selectedAnswer === data.currentQuestion.a;
+        statusEl.textContent = isCorrect ? '🎉 DOBRA ODPOWIEDŹ!' : '💥 ZŁA ODPOWIEDŹ!';
       } else {
         statusEl.textContent = data.lastResult
           ? `${data.lastResult} | Teraz tura: ${players[currentId].name}`
           : `Teraz tura: ${players[currentId].name}`;
       }
 
+      // Odtwarzanie dźwięku na TV dokładnie raz przy odkryciu odpowiedzi
+      if (data.phase === 'reveal' && data.answerRevealed && data.currentQuestion) {
+        const soundKey = `${data.turnIndex}_${data.currentQuestion.q}`;
+        if (lastSoundPhaseKey !== soundKey) {
+          lastSoundPhaseKey = soundKey;
+          const isCorrect = data.selectedAnswer === data.currentQuestion.a;
+          playSound(isCorrect ? 'correct' : 'wrong');
+        }
+      }
+
+      // Wyświetlanie pytania i odpowiedzi na TV
       const qBox = document.getElementById('host-question-box');
-      if (data.phase === 'question' && data.currentQuestion) {
+      if ((data.phase === 'question' || data.phase === 'reveal') && data.currentQuestion) {
         qBox.classList.remove('hidden');
         document.getElementById('host-q-text').textContent = data.currentQuestion.q;
-        document.getElementById('host-q-options').innerHTML = data.currentQuestion.opts
-          .map(opt => `<div class="btn btn-secondary" style="cursor:default">${opt}</div>`).join('');
+
+        document.getElementById('host-q-options').innerHTML = data.currentQuestion.opts.map((opt, idx) => {
+          let cls = 'opt-box';
+          if (data.phase === 'reveal') {
+            if (!data.answerRevealed && idx === data.selectedAnswer) {
+              cls += ' opt-selected'; // pomarańczowy przez 2s
+            } else if (data.answerRevealed) {
+              if (idx === data.currentQuestion.a) {
+                cls += ' opt-correct'; // zielony dla poprawnej
+              } else if (idx === data.selectedAnswer) {
+                cls += ' opt-wrong'; // czerwony dla błędnej wybranej
+              }
+            }
+          }
+          return `<div class="${cls}">${LETTERS[idx]}. ${opt}</div>`;
+        }).join('');
       } else {
         qBox.classList.add('hidden');
       }
@@ -407,13 +527,28 @@
             actionsEl.appendChild(btn);
           }
         });
-      } else if (data.phase === 'question' && data.currentQuestion) {
+      } else if ((data.phase === 'question' || data.phase === 'reveal') && data.currentQuestion) {
         statusEl.textContent = data.currentQuestion.q;
         data.currentQuestion.opts.forEach((opt, idx) => {
           const btn = document.createElement('button');
           btn.className = 'btn';
-          btn.textContent = opt;
-          btn.onclick = () => submitAnswer(idx);
+          btn.textContent = `${LETTERS[idx]}. ${opt}`;
+
+          if (data.phase === 'reveal') {
+            btn.disabled = true;
+            if (!data.answerRevealed && idx === data.selectedAnswer) {
+              btn.classList.add('opt-selected');
+            } else if (data.answerRevealed) {
+              if (idx === data.currentQuestion.a) {
+                btn.classList.add('opt-correct');
+              } else if (idx === data.selectedAnswer) {
+                btn.classList.add('opt-wrong');
+              }
+            }
+          } else {
+            btn.onclick = () => submitAnswer(idx);
+          }
+
           actionsEl.appendChild(btn);
         });
       }
