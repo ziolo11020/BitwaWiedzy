@@ -1374,7 +1374,7 @@ window.QUESTIONS = [
 { q: "Kto wykonuje „Radioactive”?", opts: ["Imagine Dragons", "Linkin Park", "Muse", "The Killers"], a: 0 },
 { q: "Kto śpiewa „Demons”?", opts: ["Imagine Dragons", "OneRepublic", "Coldplay", "Bastille"], a: 0 },
 { q: "Kto wykonuje „Counting Stars”?", opts: ["OneRepublic", "Maroon 5", "Coldplay", "The Script"], a: 0 },
-{ q: "Kto jest wokalistą zespołu OneRepublic?", opts: ["Ryan Tedder", "Chris Martin", "Adam Levine", "Brandon Flowers"], a: 0 }
+{ q: "Kto jest wokalistą zespołu OneRepublic?", opts: ["Ryan Tedder", "Chris Martin", "Adam Levine", "Brandon Flowers"], a: 0 },
 
   // Kultura, sztuka i sport
   { q: "Kto namalował „Mona Lisę”?", opts: ["Picasso", "Van Gogh", "Da Vinci", "Monet"], a: 2 },
